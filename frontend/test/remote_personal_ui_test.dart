@@ -141,6 +141,7 @@ void main() {
           'grade',
           'completion',
           'grading_basis',
+          'area',
           'academic_context_id',
           'academic_entry_id',
         ]),

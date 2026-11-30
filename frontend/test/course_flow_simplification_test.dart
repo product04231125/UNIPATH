@@ -190,9 +190,12 @@ void main() {
       expect(find.text('내 기록에 저장'), findsOneWidget);
       await tester.tap(find.text('취소').last);
       await tester.pumpAndSettle();
+      // Only the read of the school's 세부 영역 columns; nothing links courses.
       expect(
-        gateway.calls.any((call) => call.$2.startsWith('me/academic-')),
-        isFalse,
+        gateway.calls
+            .where((call) => call.$2.startsWith('me/academic-'))
+            .map((call) => '${call.$1} ${call.$2}'),
+        everyElement('GET me/academic-credit-progress'),
       );
       expect(tester.takeException(), isNull);
     },

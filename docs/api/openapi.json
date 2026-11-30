@@ -47445,6 +47445,12 @@
               }
             ],
             "title": "Academic Entry Id"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Area",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -47652,6 +47658,18 @@
               }
             ],
             "title": "Academic Entry Id"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
           }
         },
         "additionalProperties": false,
@@ -47809,6 +47827,12 @@
               }
             ],
             "title": "Academic Entry Id"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Area",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -51352,6 +51376,12 @@
               }
             ],
             "title": "Academic Entry Id"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Area",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -68059,6 +68089,13 @@
             },
             "type": "array",
             "title": "Cells"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/StudentAcademicCreditArea"
+            },
+            "type": "array",
+            "title": "Areas"
           }
         },
         "additionalProperties": false,
@@ -70923,6 +70960,35 @@
         ],
         "title": "PostingSource",
         "description": "The posting a document is written for (from 채용공고 분석). Shown with saved documents;\nonly its text (posting_text) and requirements go to the model."
+      },
+      "StudentAcademicCreditArea": {
+        "properties": {
+          "header_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Header Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "header_id",
+          "path",
+          "categories"
+        ],
+        "title": "StudentAcademicCreditArea",
+        "description": "A column the student places courses in: finer than the transcript categories that its\nsubtotal counts, so a course record's `area` must equal `path` to count here."
       }
     },
     "securitySchemes": {

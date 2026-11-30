@@ -204,6 +204,7 @@ class AcademicTransport implements ApiGateway {
                   'status': 'not_satisfied',
                   'evidence': [
                     {
+                      'record_id': 'course-record',
                       'title': '내 설계 수강',
                       'state': 'included',
                       'reason': 'confirmed',
