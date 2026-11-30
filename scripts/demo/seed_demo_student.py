@@ -5,6 +5,7 @@
     python3 scripts/demo/seed_demo_student.py --reset   # 리허설 흔적을 지우고 처음 상태로 되돌린다
     python3 scripts/demo/seed_demo_student.py --status  # 지금 상태만 본다
     python3 scripts/demo/seed_demo_student.py --pin     # 최신 분석 결과·저장 문서를 시연용으로 고정
+    python3 scripts/demo/seed_demo_student.py --pin activity certificate  # 그 종류만 새로 고정
     python3 scripts/demo/seed_demo_student.py --clear   # 시연 뒤 정리(다시 넣지 않음)
 
 기본은 스테이징 서버(staging-unipath.duckdns.org)이고, --live를 붙이면 라이브 서버
@@ -26,11 +27,16 @@
 시연 데이터를 다시 넣는다. 일정 날짜는 실행한 날(한국 시간) 기준이라
 시연 당일 아침에 --reset 하면 된다. 학업 프로필 학년은 졸업예정으로 맞춘다(인물이 졸업예정이고,
 공고 찾기·활동 추천·자격증 추천의 현재 학년이 이 값으로 채워진다). --clear는 자동 계산으로 되돌린다.
+수강 기록(원래 자료)은 지우지 않고, 교양 과목마다 학점표 세부 영역(예: 교양 과목 › 선택 › 외국어)만
+COURSE_AREAS대로 맞춘다(그 칸이 없는 서버면 건너뛴다). --clear는 세부 영역을 비운다.
 
---pin은 앱에서 실행해 저장한 최신 목표 직무 분석·공고 찾기 결과와 최신 자기소개서·포트폴리오
-문서를 시연에서 열 결과로 고정한다. 분석 결과에는 별표(즐겨찾기)를 붙이고, 결과와 문서가 인용하는
-지금의 경험·활동·자격·성과·내 자료도 함께 남겨 --reset 뒤에도 인용이 그대로 맞는다(일정은 실행한
-날 기준으로 다시 만든다). --clear는 고정한 결과·문서와 기록까지 지우고 고정을 푼다.
+--pin은 앱에서 실행해 저장한 최신 목표 직무 분석·공고 찾기·활동 추천·자격증 추천 결과와 최신
+자기소개서·포트폴리오 문서를 시연에서 열 결과로 고정한다. 분석 결과에는 별표(즐겨찾기)를 붙이고,
+결과와 문서가 인용하는 지금의 경험·활동·자격·성과·내 자료도 함께 남겨 --reset 뒤에도 인용이 그대로
+맞는다(일정은 실행한 날 기준으로 다시 만든다). --pin 뒤에 종류(gap·search·activity·certificate)를
+적으면 그 종류의 최신 결과만 새로 고정하고, 다른 종류의 고정 결과와 고정 문서는 그대로
+둔다(리허설에서 다시 돌린 목표 직무 분석이 시연 결과를 바꾸지 않게). --clear는 고정한
+결과·문서와 기록까지 지우고 고정을 푼다.
 
 학교 관리자는 초기화하지 않는다. 이 컴퓨터에 있는 그 서버의 API 컨테이너 안에서 admin.json의
 계정이 그 학교의 학교 관리자인지만 확인하고(로그인하지 않음), 없을 때만 승인과 같은 방식(학교
@@ -52,6 +58,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -430,17 +437,35 @@ def baseline(api, state):
 
 
 # Saved results opened in the demo instead of running the analysis live.
-PINNED_KINDS = {"gap": "목표 직무 분석", "search": "공고 찾기"}
+PINNED_KINDS = {
+    "gap": "목표 직무 분석",
+    "search": "공고 찾기",
+    "activity": "활동 추천",
+    "certificate": "자격증 추천",
+}
 # Records a saved analysis can cite; events are not cited and keep their run-day dates.
 CITED = [r for r in RECORDS if r != "events"]
 
 
-def pin(api, state):
-    """Keep the newest 목표 직무 분석·공고 찾기 results, documents and the records they cite."""
+def pin(api, state, kinds=None):
+    """Keep the newest saved results, documents and the records they cite.
+
+    With `kinds`, only those kinds get their newest result; the other kinds' pinned results and
+    the pinned documents stay as they were.
+    """
     kept = baseline(api, state)
+    previous = state.get("pinned", {})
     results = api.ok("GET", "/me/analysis-results").get("items", [])
+    by_id = {r["id"]: r for r in results}
     pinned = {"analysis-results": [], "writing-documents": [], "materials": []}
     for kind, label in PINNED_KINDS.items():
+        if kinds and kind not in kinds:
+            for key in previous.get("analysis-results", []):
+                if key in by_id and by_id[key]["kind"] == kind:
+                    pinned["analysis-results"].append(key)
+                    item = by_id[key]
+                    print(f"유지: {label} · {item['title']} ({item['created_at'][:16]})")
+            continue
         newest = max(
             (r for r in results if r["kind"] == kind), key=lambda r: r["created_at"], default=None
         )
@@ -452,6 +477,14 @@ def pin(api, state):
         pinned["analysis-results"].append(newest["id"])
         print(f"고정: {label} · {newest['title']} ({newest['created_at'][:16]})")
     documents = api.ok("GET", "/me/writing-documents").get("items", [])
+    if kinds:
+        alive = {d["id"]: d for d in documents}
+        pinned["writing-documents"] = [
+            key for key in previous.get("writing-documents", []) if key in alive
+        ]
+        for key in pinned["writing-documents"]:
+            print(f"유지: 저장 문서({alive[key]['document_type']}) · {alive[key]['title']}")
+        documents = []
     for kind in sorted({d["document_type"] for d in documents}):
         newest = max(
             (d for d in documents if d["document_type"] == kind), key=lambda d: d["updated_at"]
@@ -504,6 +537,53 @@ def reset(api, state, keep_pinned=True):
     print("지운 것:", removed or "없음")
 
 
+# 학점표 세부 영역: 2019 학점표의 교양 칸은 성적표 이수구분(교양필수·교양선택)보다 잘게 나뉜다.
+# 수강 기록은 원래 자료라 지우지 않고 과목마다 칸만 고른다(학교 공식 분류가 아닌 시연용 배정).
+COURSE_AREAS = {
+    "교양 과목 › 필수 › 일반": [
+        "맨오브미션",
+        "사회봉사활동",
+        "독서토론과발표",
+        "창의사고와표현",
+        "대학생활과진로설계",
+        "현대인의 명심보감",
+        "컴퓨팅사고",
+    ],
+    "교양 과목 › 선택 › 계열기초": ["수학 I", "수학 II", "수학응용 I", "프로그래밍기초"],
+    "교양 과목 › 선택 › 외국어": ["영어 I", "영어 II", "일본어 I", "실전토익 I"],
+    "교양 과목 › 선택 › 기타": [
+        "문학과상상력",
+        "이스포츠의세계",
+        "생성형AI기반문제해결과기획",
+        "자기주도프로젝트",
+        "Counselling Study I",
+        "Counselling Study II",
+        "Counselling Study IV",
+    ],
+}
+
+
+def course_areas(api, clear=False):
+    """Set (or clear) COURSE_AREAS on the courses; how many changed, None if the server's
+    학점표 has no such columns (a server before 세부 영역, or another table)."""
+    progress = api.ok("GET", "/me/academic-credit-progress")
+    offered = {a["path"] for t in progress.get("tables", []) for a in t.get("areas", [])}
+    if not set(COURSE_AREAS) <= offered:
+        return None
+    wanted = {title: path for path, titles in COURSE_AREAS.items() for title in titles}
+    changed = 0
+    for record in api.all("/me/course-records?limit=100"):
+        if record["title"] not in wanted or record["completion"] == "not_completed":
+            continue
+        area = "" if clear else wanted[record["title"]]
+        if record.get("area", "") == area:
+            continue
+        body = {"expected_version": record["version"], "area": area}
+        api.ok("PATCH", f"/me/course-records/{record['id']}", body)
+        changed += 1
+    return changed
+
+
 def restore_goal(api, state):
     # Accounts recorded before the goal was part of the baseline had no goal set.
     original = state["baseline"].get("goal", {"category_codes": [], "keyword": ""})
@@ -517,6 +597,8 @@ def restore_goal(api, state):
     # The baseline predates the profile 학년: it was counted from the admission year.
     if set_stage(api, state["baseline"].get("academic_stage")):
         print("학업 프로필 학년을 처음 값(입학연도로 자동 계산)으로 되돌렸습니다.")
+    if course_areas(api, clear=True):
+        print("수강 과목 세부 영역을 비웠습니다.")
 
 
 def set_stage(api, stage):
@@ -561,6 +643,11 @@ def seed(api, state):
         added.append("목표 직무: 소프트웨어 · 백엔드")
     if set_stage(api, ACADEMIC_STAGE):
         added.append("학업 프로필 학년: 졸업예정")
+    placed = course_areas(api)
+    if placed is None:
+        print("이 서버의 학점표에 세부 영역 칸이 없어 수강 과목 세부 영역은 건너뜁니다.")
+    elif placed:
+        added.append(f"수강 과목 세부 영역: {placed}과목")
 
     for resource, rows in [
         ("experience-records", EXPERIENCES),
@@ -592,6 +679,9 @@ def status(api, state):
     print("목표 직무:", goal.get("category_label"), goal.get("keyword") or "-")
     stage = api.ok("GET", "/me/planning-profile").get("academic_stage")
     print("학업 프로필 학년:", stage or "입학연도로 자동 계산")
+    courses = api.all("/me/course-records?limit=100")
+    placed = Counter(r["area"].split(" › ")[-1] for r in courses if r.get("area"))
+    print("수강 과목 세부 영역:", dict(placed) or "없음")
     for resource in RECORDS:
         print(f"{resource}:", [i["title"] for i in api.all(f"/me/{resource}?limit=100")][:12])
     print("내 자료:", [m["title"] for m in api.ok("GET", "/me/materials")["items"]])
@@ -618,7 +708,13 @@ def main():
     parser.add_argument("--reset", action="store_true", help="리허설 흔적을 지우고 처음 상태로")
     parser.add_argument("--status", action="store_true", help="지금 상태만 출력")
     parser.add_argument(
-        "--pin", action="store_true", help="최신 분석 결과·저장 문서를 시연용으로 고정"
+        "--pin",
+        nargs="*",
+        choices=list(PINNED_KINDS),
+        metavar="KIND",
+        help="최신 분석 결과·저장 문서를 시연용으로 고정(종류를 적으면 그 종류만: "
+        + ", ".join(f"{k}={v}" for k, v in PINNED_KINDS.items())
+        + ")",
     )
     parser.add_argument(
         "--clear", action="store_true", help="리허설·시드 데이터를 지우고 다시 넣지 않음"
@@ -649,8 +745,8 @@ def main():
     if args.status:
         status(api, state)
         return
-    if args.pin:
-        pin(api, state)
+    if args.pin is not None:
+        pin(api, state, args.pin)
         return
     started = time.monotonic()
     if args.reset or args.clear:
