@@ -88,6 +88,7 @@ class PersonalImportCourseRecord implements PersonalImportPayload {
     this.courseCode = "",
     this.grade = "",
     this.completion = "planned",
+    this.area = "",
     this.academicContextId,
     this.academicEntryId,
   });
@@ -102,6 +103,7 @@ class PersonalImportCourseRecord implements PersonalImportPayload {
   final String courseCode;
   final String grade;
   final String completion;
+  final String area;
   final String? academicContextId;
   final String? academicEntryId;
   factory PersonalImportCourseRecord.fromJson(Map<String, dynamic> value) =>
@@ -132,6 +134,7 @@ class PersonalImportCourseRecord implements PersonalImportPayload {
                 "recorded",
                 "not_completed",
               ]),
+        area: value['area'] == null ? "" : value['area'] as String,
         academicContextId: value['academic_context_id'] == null
             ? null
             : value['academic_context_id'] as String,
@@ -152,6 +155,7 @@ class PersonalImportCourseRecord implements PersonalImportPayload {
     'course_code': courseCode,
     'grade': grade,
     'completion': completion,
+    'area': area,
     'academic_context_id': academicContextId,
     'academic_entry_id': academicEntryId,
   };

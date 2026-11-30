@@ -198,6 +198,8 @@ class CourseRecord(OwnedRecord, Base):
     course_code: Mapped[str] = mapped_column(String(128), default="")
     grade: Mapped[str] = mapped_column(String(128), default="")
     completion: Mapped[str] = mapped_column(String(16), default="planned")
+    # The credit table column the student placed this course in, as its label path.
+    area: Mapped[str] = mapped_column(String(256), default="", server_default="")
     __table_args__ = (
         CheckConstraint(
             "(credits >= 0 AND credits <= 100) AND (credits > 0 OR grading_basis = 'pass_fail')",

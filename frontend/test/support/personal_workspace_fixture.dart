@@ -21,6 +21,7 @@ Map<String, String> fixtureValues(PersonalRecordKind kind) => {
       'academicContextId': '',
       'academicEntryId': '',
       'gradingBasis': 'unspecified',
+      'area': '교양 과목 › 선택 › 외국어',
     },
     PersonalRecordKind.activity => {
       'organization': '합성 행사',

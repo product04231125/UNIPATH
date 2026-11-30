@@ -184,6 +184,8 @@ List<PersonalRecordField> personalRecordFields(PersonalRecordKind kind) => [
         '수강 상태',
         options: ['수강 예정', '수강 중', '이수 완료', '미이수'],
       ),
+      // A credit table column path (학점표 칸); chosen from the school's columns only.
+      PersonalRecordField('area', '세부 영역'),
     ],
     PersonalRecordKind.activity => const [
       PersonalRecordField('organization', '기관'),

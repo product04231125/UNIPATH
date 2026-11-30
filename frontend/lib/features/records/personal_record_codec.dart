@@ -38,6 +38,7 @@ class PersonalRecordCodec {
         'grade': 'grade',
         'completion': 'completion',
         'gradingBasis': 'grading_basis',
+        'area': 'area',
         'academicContextId': 'academic_context_id',
         'academicEntryId': 'academic_entry_id',
       },

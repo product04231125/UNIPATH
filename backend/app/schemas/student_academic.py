@@ -251,9 +251,19 @@ class StudentAcademicHistory(StrictModel):
     items: list[StudentAcademicHistoryItem]
 
 
+class StudentAcademicCreditArea(StrictModel):
+    """A column the student places courses in: finer than the transcript categories that its
+    subtotal counts, so a course record's `area` must equal `path` to count here."""
+
+    header_id: UUID
+    path: str
+    categories: list[str]
+
+
 class StudentAcademicCreditTable(StrictModel):
     requirement_revision_id: UUID
     cells: list[StudentAcademicCreditCell]
+    areas: list[StudentAcademicCreditArea] = Field(default_factory=list)
 
 
 class StudentAcademicCreditProgress(StrictModel):

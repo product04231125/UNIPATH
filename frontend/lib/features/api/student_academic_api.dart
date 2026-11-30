@@ -326,12 +326,33 @@ class AcademicStudentCourseLink {
 
 class AcademicStudentEvidence {
   AcademicStudentEvidence(Map<String, dynamic> j)
-    : title = j['title'] as String,
+    : recordId = j['record_id'] as String,
+      title = j['title'] as String,
       state = j['state'] as String,
       reason = j['reason'] as String,
       credits = j['credits']?.toString();
-  final String title, state, reason;
+  final String recordId, title, state, reason;
   final String? credits;
+}
+
+/// A credit table column finer than the transcript categories its subtotal
+/// counts (e.g. `교양 과목 › 선택 › 외국어`): a course counts there only when
+/// its record's 세부 영역 is [path].
+class AcademicStudentCreditArea {
+  AcademicStudentCreditArea(Map<String, dynamic> j)
+    : headerId = j['header_id'] as String,
+      path = j['path'] as String,
+      categories = List<String>.from(j['categories'] as List);
+  final String headerId, path;
+  final List<String> categories;
+
+  /// The column without its top header when that leaves enough to read.
+  String get label => creditAreaLabel(path);
+}
+
+String creditAreaLabel(String path) {
+  final parts = path.split(' › ');
+  return parts.length > 2 ? parts.skip(1).join(' › ') : path;
 }
 
 class AcademicStudentCreditCell {
@@ -382,12 +403,31 @@ class AcademicStudentProgress {
           t['requirement_revision_id'] as String: academicMaps(t['cells'])
               .map(AcademicStudentCreditCell.new)
               .toList(),
+      },
+      areas = {
+        for (final t in academicMaps(j['tables']))
+          t['requirement_revision_id'] as String: academicMaps(
+            t['areas'] ?? const [],
+          ).map(AcademicStudentCreditArea.new).toList(),
       };
   final String ownerId;
   final String? activationId;
   final List<String> issues;
   final List<AcademicStudentCourseLink> links;
   final Map<String, List<AcademicStudentCreditCell>> tables;
+
+  /// 세부 영역 columns by credit table.
+  final Map<String, List<AcademicStudentCreditArea>> areas;
+
+  /// Every table's 세부 영역 once, for choosing a course's column.
+  List<AcademicStudentCreditArea> get allAreas {
+    final seen = <String>{};
+    return [
+      for (final list in areas.values)
+        for (final area in list)
+          if (seen.add(area.path)) area,
+    ];
+  }
 }
 
 class StudentAcademicApi {

@@ -1,6 +1,6 @@
 """Exact-decimal progress from student records and administrator source mappings."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 from app.models.academic_workspace import (
@@ -31,6 +31,60 @@ def classification_matches(db, entry, header):
     return False
 
 
+def column_path(header, headers):
+    """A column's labels from the top header down, spaces collapsed: `교양 과목 › 선택 › 외국어`."""
+    parts, seen, current = [], set(), header
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        parts.insert(0, " ".join(current.label.split()))
+        current = headers.get(current.parent_id) if current.parent_id else None
+    return " › ".join(parts)
+
+
+def area_text(value):
+    return " ".join((value or "").split())
+
+
+AREA_MAX = 256
+
+
+def credit_areas(content, bindings):
+    """Value columns with no source of their own under subtotals bound to transcript categories.
+
+    The transcript only says 교양선택, so a course of the subtotal's categories counts in such a
+    column only when the student placed it there (course record `area` equal to the column's
+    path). Returns {header id: (path, categories, ids of the bound subtotals)}.
+    """
+    headers = {h.id: h for h in content.headers}
+    parents = {h.parent_id for h in content.headers if h.parent_id}
+    found = {}
+    for header in content.headers:
+        if (
+            header.id in parents
+            or header.role != "value"
+            or header.aggregate_members
+            or header.classification_node_id is not None
+            or str(header.id) in bindings
+        ):
+            continue
+        owners = [
+            o for o in content.headers if header.id in o.aggregate_members and str(o.id) in bindings
+        ]
+        if not owners:
+            continue
+        categories = [
+            c
+            for c in bindings[str(owners[0].id)]
+            if all(c in bindings[str(o.id)] for o in owners[1:])
+        ]
+        path = column_path(header, headers)
+        if categories and len(path) <= AREA_MAX:
+            found[header.id] = (path, categories, frozenset(o.id for o in owners))
+    # Two columns with one label path cannot be told apart, so neither is offered.
+    repeated = Counter(path for path, _, _ in found.values())
+    return {key: value for key, value in found.items() if repeated[value[0]] == 1}
+
+
 def progress(db, owner):
     current = academic.read_requirements(db, owner)
     links = academic.rows(db, academic.CourseLink, owner)
@@ -55,6 +109,7 @@ def progress(db, owner):
         headers = {h.id: h for h in document.content.headers}
         wiring = db.get(AcademicCreditRecordBinding, document.id)
         bindings = wiring.bindings_json if wiring else {}
+        areas = credit_areas(document.content, bindings)
         cells = {(c.row_id, c.header_id): c for c in document.content.cells}
         group_ids = {h.parent_id for h in document.content.headers if h.parent_id}
         results = []
@@ -65,9 +120,11 @@ def progress(db, owner):
             planned_cache = {}
             ongoing_cache = {}
 
-            def record_mode(header, bindings=bindings, headers=headers):
-                return str(header.id) in bindings or any(
-                    record_mode(headers[key]) for key in header.aggregate_members
+            def record_mode(header, bindings=bindings, headers=headers, areas=areas):
+                return (
+                    str(header.id) in bindings
+                    or header.id in areas
+                    or any(record_mode(headers[key]) for key in header.aggregate_members)
                 )
 
             def from_records(
@@ -77,8 +134,14 @@ def progress(db, owner):
                 context_ids=context_ids,
                 planned_cache=planned_cache,
                 ongoing_cache=ongoing_cache,
+                areas=areas,
             ):
-                categories = bindings[str(header.id)]
+                area, siblings = None, set()
+                if str(header.id) in bindings:
+                    categories = bindings[str(header.id)]
+                else:
+                    area, categories, owners = areas[header.id]
+                    siblings = {path for path, _, ids in areas.values() if ids == owners}
                 evidence, included, planned, ongoing = [], {}, {}, {}
                 planned_unknown = False
                 ongoing_unknown = False
@@ -97,14 +160,27 @@ def progress(db, owner):
                 }
                 for record in records:
                     state, reason, amount = "excluded", "outside_column", None
+                    placed = area is None or area_text(record.area) == area
                     if record.category not in categories:
                         pass
+                    elif not placed and area_text(record.area) in siblings:
+                        pass  # Placed in another column of the same subtotal.
                     elif record.completion == "not_completed":
                         reason = "not_completed"
                     elif current.issues:
                         state, reason = "needs_review", "academic_context_changed"
                     elif not primary_applies:
                         state, reason = "needs_review", "major_assignment_required"
+                    elif not placed:
+                        # Not placed (or placed in a column this table no longer has): it may
+                        # belong here, so neither this column nor its siblings claim it.
+                        reason = "area_required"
+                        if record.completion == "planned":
+                            planned_unknown = True
+                        elif record.completion == "in_progress":
+                            ongoing_unknown = True
+                        else:
+                            state = "needs_review"
                     elif record.completion in ("planned", "in_progress"):
                         reason = (
                             "planned_record"
@@ -174,10 +250,11 @@ def progress(db, owner):
                 from_records=from_records,
                 ongoing_cache=ongoing_cache,
                 record_mode=record_mode,
+                areas=areas,
             ):
                 if header.id in cache:
                     return cache[header.id]
-                if str(header.id) in bindings:
+                if str(header.id) in bindings or header.id in areas:
                     cache[header.id] = from_records(header)
                     return cache[header.id]
                 if header.aggregate_members and record_mode(header):
@@ -331,8 +408,8 @@ def progress(db, owner):
                 cache[header.id] = result
                 return result
 
-            def mapping_known(header, headers=headers, bindings=bindings):
-                if str(header.id) in bindings:
+            def mapping_known(header, headers=headers, bindings=bindings, areas=areas):
+                if str(header.id) in bindings or header.id in areas:
                     return True
                 if header.aggregate_members:
                     return all(mapping_known(headers[key]) for key in header.aggregate_members)
@@ -396,7 +473,14 @@ def progress(db, owner):
                     )
                 )
         output.append(
-            dto.StudentAcademicCreditTable(requirement_revision_id=document.id, cells=results)
+            dto.StudentAcademicCreditTable(
+                requirement_revision_id=document.id,
+                cells=results,
+                areas=[
+                    dto.StudentAcademicCreditArea(header_id=key, path=path, categories=categories)
+                    for key, (path, categories, _) in areas.items()
+                ],
+            )
         )
     return dto.StudentAcademicCreditProgress(
         owner_id=owner,

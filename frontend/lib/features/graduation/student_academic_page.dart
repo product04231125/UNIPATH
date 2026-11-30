@@ -8,6 +8,9 @@ import '../admin/graduation_template_preview.dart';
 import '../api/student_academic_api.dart';
 import '../auth/guest_preview_scope.dart';
 import '../planning/planning_repository.dart';
+import '../records/personal_record_repository.dart';
+import '../records/personal_repository_scope.dart';
+import 'credit_area_dialog.dart';
 import 'student_academic_contexts.dart';
 import 'student_academic_controller.dart';
 import 'student_academic_record_search.dart';
@@ -221,6 +224,20 @@ class _StudentAcademicPageState extends State<StudentAcademicPage> {
       ],
     ),
   );
+
+  /// Places courses in the table's 세부 영역 columns, then recounts.
+  Future<void> _chooseAreas(List<AcademicStudentCreditArea> areas) async {
+    final repository = PersonalRepositoryScope.read(context)
+        ?.records(PersonalRecordKind.course);
+    if (repository == null) return;
+    await showCreditAreaDialog(
+      context: context,
+      repository: repository,
+      areas: areas,
+    );
+    if (mounted) await c.load();
+  }
+
   Widget _credit(AcademicStudentDocument d) {
     String number(String value) => value.contains('.')
         ? value
@@ -285,6 +302,32 @@ class _StudentAcademicPageState extends State<StudentAcademicPage> {
         const Text('단위: 학점 · 부족학점은 현재 취득학점 기준'),
         if (cells.any((cell) => cell.status == 'needs_review'))
           const Text('확인 필요: 분류나 산입 자료가 부족합니다. *는 확인된 학점만 표시한 값입니다.'),
+        if (c.progress?.areas[d.id] case final areas? when areas.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(switch ({
+                  for (final cell in cells)
+                    for (final e in cell.evidence)
+                      if (e.reason == 'area_required') e.recordId,
+                }.length) {
+                  0 => '세부 영역 칸은 과목마다 고른 영역으로 계산합니다.',
+                  final n => '세부 영역을 고르지 않은 과목 $n개 · 고르면 확인 필요 칸이 계산됩니다.',
+                }),
+                if (!_guest && PersonalRepositoryScope.read(context) != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('credit-area-open'),
+                    onPressed: () => _chooseAreas(areas),
+                    icon: const Icon(Icons.rule_outlined),
+                    label: const Text('세부 영역 고르기'),
+                  ),
+              ],
+            ),
+          ),
         if (cells.isEmpty) const Text('학점 집계 결과를 불러오지 못했습니다. 다시 불러오기를 눌러주세요.'),
         ExpansionTile(
           title: const Text('산입 내역'),
