@@ -4,8 +4,8 @@
     python3 scripts/demo/seed_demo_student.py           # 빠진 시연 데이터만 넣는다
     python3 scripts/demo/seed_demo_student.py --reset   # 리허설 흔적을 지우고 처음 상태로 되돌린다
     python3 scripts/demo/seed_demo_student.py --status  # 지금 상태만 본다
-    python3 scripts/demo/seed_demo_student.py --pin     # 최신 분석 결과·저장 문서를 시연용으로 고정
-    python3 scripts/demo/seed_demo_student.py --pin activity certificate  # 그 종류만 새로 고정
+    python3 scripts/demo/seed_demo_student.py --pin     # 지금 저장된 결과·문서를 전부 고정
+    python3 scripts/demo/seed_demo_student.py --pin gap search  # 그 종류만 지금 상태로 고정
     python3 scripts/demo/seed_demo_student.py --clear   # 시연 뒤 정리(다시 넣지 않음)
 
 기본은 스테이징 서버(staging-unipath.duckdns.org)이고, --live를 붙이면 라이브 서버
@@ -30,13 +30,13 @@
 수강 기록(원래 자료)은 지우지 않고, 교양 과목마다 학점표 세부 영역(예: 교양 과목 › 선택 › 외국어)만
 COURSE_AREAS대로 맞춘다(그 칸이 없는 서버면 건너뛴다). --clear는 세부 영역을 비운다.
 
---pin은 앱에서 실행해 저장한 최신 목표 직무 분석·공고 찾기·활동 추천·자격증 추천 결과와 최신
-자기소개서·포트폴리오 문서를 시연에서 열 결과로 고정한다. 분석 결과에는 별표(즐겨찾기)를 붙이고,
+--pin은 지금 계정에 저장된 분석 결과(목표 직무 분석·공고 1개 비교·공고 찾기·활동 추천·자격증 추천)와
+자기소개서·포트폴리오 문서를 전부 그대로 시연용으로 고정한다. 분석 결과에는 별표(즐겨찾기)를 붙이고,
 결과와 문서가 인용하는 지금의 경험·활동·자격·성과·내 자료도 함께 남겨 --reset 뒤에도 인용이 그대로
-맞는다(일정은 실행한 날 기준으로 다시 만든다). --pin 뒤에 종류(gap·search·activity·certificate)를
-적으면 그 종류의 최신 결과만 새로 고정하고, 다른 종류의 고정 결과와 고정 문서는 그대로
-둔다(리허설에서 다시 돌린 목표 직무 분석이 시연 결과를 바꾸지 않게). --clear는 고정한
-결과·문서와 기록까지 지우고 고정을 푼다.
+맞는다(일정은 실행한 날 기준으로 다시 만든다). 남기지 않을 결과는 앱에서 지운 뒤 --pin 한다.
+--pin 뒤에 종류(gap·posting·search·activity·certificate)를 적으면 그 종류만 지금 상태로 다시
+고정하고, 다른 종류의 고정 결과와 고정 문서는 그대로 둔다. --pin 뒤에 생긴 결과·문서는 --reset이
+지운다. --clear는 고정한 결과·문서와 기록까지 지우고 고정을 푼다.
 
 학교 관리자는 초기화하지 않는다. 이 컴퓨터에 있는 그 서버의 API 컨테이너 안에서 admin.json의
 계정이 그 학교의 학교 관리자인지만 확인하고(로그인하지 않음), 없을 때만 승인과 같은 방식(학교
@@ -439,6 +439,7 @@ def baseline(api, state):
 # Saved results opened in the demo instead of running the analysis live.
 PINNED_KINDS = {
     "gap": "목표 직무 분석",
+    "posting": "공고 1개 비교",
     "search": "공고 찾기",
     "activity": "활동 추천",
     "certificate": "자격증 추천",
@@ -448,49 +449,42 @@ CITED = [r for r in RECORDS if r != "events"]
 
 
 def pin(api, state, kinds=None):
-    """Keep the newest saved results, documents and the records they cite.
+    """Keep every saved result and document as the account has them now, and the records they cite.
 
-    With `kinds`, only those kinds get their newest result; the other kinds' pinned results and
+    With `kinds`, only those kinds are taken as they are now; the other kinds' pinned results and
     the pinned documents stay as they were.
     """
     kept = baseline(api, state)
     previous = state.get("pinned", {})
-    results = api.ok("GET", "/me/analysis-results").get("items", [])
-    by_id = {r["id"]: r for r in results}
+    results = sorted(
+        api.ok("GET", "/me/analysis-results").get("items", []), key=lambda r: r["created_at"]
+    )
     pinned = {"analysis-results": [], "writing-documents": [], "materials": []}
-    for kind, label in PINNED_KINDS.items():
-        if kinds and kind not in kinds:
-            for key in previous.get("analysis-results", []):
-                if key in by_id and by_id[key]["kind"] == kind:
-                    pinned["analysis-results"].append(key)
-                    item = by_id[key]
-                    print(f"유지: {label} · {item['title']} ({item['created_at'][:16]})")
+    for result in results:
+        label = PINNED_KINDS.get(result["kind"], result["kind"])
+        line = f"{label} · {result['title']} ({result['created_at'][:16]})"
+        if kinds and result["kind"] not in kinds:
+            if result["id"] in previous.get("analysis-results", []):
+                pinned["analysis-results"].append(result["id"])
+                print("유지:", line)
             continue
-        newest = max(
-            (r for r in results if r["kind"] == kind), key=lambda r: r["created_at"], default=None
-        )
-        if newest is None:
-            print(f"{label} 저장 결과가 없습니다. 앱에서 먼저 실행하세요.")
-            continue
-        if not newest["favorite"]:
-            api.ok("PATCH", f"/me/analysis-results/{newest['id']}", {"favorite": True})
-        pinned["analysis-results"].append(newest["id"])
-        print(f"고정: {label} · {newest['title']} ({newest['created_at'][:16]})")
+        if not result["favorite"]:
+            api.ok("PATCH", f"/me/analysis-results/{result['id']}", {"favorite": True})
+        pinned["analysis-results"].append(result["id"])
+        print("고정:", line)
+    for kind in kinds or PINNED_KINDS:
+        if not any(r["kind"] == kind for r in results):
+            print(f"{PINNED_KINDS[kind]} 저장 결과가 없습니다.")
     documents = api.ok("GET", "/me/writing-documents").get("items", [])
-    if kinds:
-        alive = {d["id"]: d for d in documents}
-        pinned["writing-documents"] = [
-            key for key in previous.get("writing-documents", []) if key in alive
-        ]
-        for key in pinned["writing-documents"]:
-            print(f"유지: 저장 문서({alive[key]['document_type']}) · {alive[key]['title']}")
-        documents = []
-    for kind in sorted({d["document_type"] for d in documents}):
-        newest = max(
-            (d for d in documents if d["document_type"] == kind), key=lambda d: d["updated_at"]
-        )
-        pinned["writing-documents"].append(newest["id"])
-        print(f"고정: 저장 문서({kind}) · {newest['title']} ({newest['updated_at'][:16]})")
+    for document in documents:
+        line = f"저장 문서({document['document_type']}) · {document['title']}"
+        if kinds:
+            if document["id"] in previous.get("writing-documents", []):
+                pinned["writing-documents"].append(document["id"])
+                print("유지:", line)
+            continue
+        pinned["writing-documents"].append(document["id"])
+        print(f"고정: {line} ({document['updated_at'][:16]})")
     for resource in CITED:
         pinned[resource] = [
             i["id"] for i in api.all(f"/me/{resource}?limit=100") if i["id"] not in kept[resource]
@@ -712,7 +706,7 @@ def main():
         nargs="*",
         choices=list(PINNED_KINDS),
         metavar="KIND",
-        help="최신 분석 결과·저장 문서를 시연용으로 고정(종류를 적으면 그 종류만: "
+        help="지금 저장된 분석 결과·문서를 전부 시연용으로 고정(종류를 적으면 그 종류만: "
         + ", ".join(f"{k}={v}" for k, v in PINNED_KINDS.items())
         + ")",
     )
