@@ -142,6 +142,8 @@ class CourseRecordCreate(PersonalCreate):
     course_code: ShortText = ""
     grade: ShortText = ""
     completion: Literal["planned", "in_progress", "recorded", "not_completed"] = "planned"
+    # 세부 영역: a credit table column path from academic-credit-progress `areas`, or empty.
+    area: Annotated[str, StringConstraints(strip_whitespace=True, max_length=256)] = ""
     # Selection from the student's activated academic workspace (both or neither).
     academic_context_id: UUID | None = None
     academic_entry_id: UUID | None = None

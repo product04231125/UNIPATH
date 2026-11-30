@@ -28,7 +28,7 @@
 | 경로 | 공통 필드 외 주요 입력 |
 | --- | --- |
 | `/events` | `starts_at`, `ends_at`(시간대 offset 필수), `time_zone`(IANA), `category=academic/personal/activity/deadline` |
-| `/course-records` | `term`, `category`, `credits`(0 초과~100, 소수 3자리, P/F만 0·`null`), `grading_basis`, 선택 `section/course_code/grade`, `completion=planned/in_progress/recorded/not_completed`, 선택 학업 기준 연결 `academic_context_id/academic_entry_id` |
+| `/course-records` | `term`, `category`, `credits`(0 초과~100, 소수 3자리, P/F만 0·`null`), `grading_basis`, 선택 `section/course_code/grade`, `completion=planned/in_progress/recorded/not_completed`, 선택 세부 영역 `area`(학점표 칸 경로, 256자 이하), 선택 학업 기준 연결 `academic_context_id/academic_entry_id` |
 | `/activity-records` | 기관·역할, 시작/종료일, `reported_hours`, 관찰한 `approved_hours/approval/observed_on` |
 | `/experience-records` | `experience_type`, 기관·역할·기간·결과, 자유 서술 `status_label` |
 | `/credential-records` | `provider/level`, 취득/만료일, `status_label`, `evidence_url` |

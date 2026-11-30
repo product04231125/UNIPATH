@@ -230,6 +230,7 @@ class StudentCourseRecordCreate implements StudentPayload {
     this.courseCode = "",
     this.grade = "",
     this.completion = "planned",
+    this.area = "",
     this.academicContextId,
     this.academicEntryId,
   });
@@ -244,6 +245,7 @@ class StudentCourseRecordCreate implements StudentPayload {
   final String courseCode;
   final String grade;
   final String completion;
+  final String area;
   final String? academicContextId;
   final String? academicEntryId;
   factory StudentCourseRecordCreate.fromJson(Map<String, dynamic> value) =>
@@ -267,6 +269,7 @@ class StudentCourseRecordCreate implements StudentPayload {
         completion: value['completion'] == null
             ? "planned"
             : value['completion'] as String,
+        area: value['area'] == null ? "" : value['area'] as String,
         academicContextId: value['academic_context_id'] == null
             ? null
             : value['academic_context_id'] as String,
@@ -287,6 +290,7 @@ class StudentCourseRecordCreate implements StudentPayload {
     'course_code': courseCode,
     'grade': grade,
     'completion': completion,
+    'area': area,
     'academic_context_id': academicContextId,
     'academic_entry_id': academicEntryId,
   };

@@ -11,6 +11,7 @@ import '../../shared/widgets/field_label.dart';
 import '../../shared/widgets/field_requirement.dart';
 import '../../shared/drafts/form_draft_store.dart';
 import '../../shared/widgets/input_dialog.dart';
+import '../api/student_academic_api.dart';
 import '../api/student_api.dart';
 import '../auth/auth_api.dart';
 import '../auth/guest_preview_scope.dart';
@@ -34,7 +35,8 @@ const _courseIdentityKeys = {
 };
 // Plan: course form shows searchable pick + term/grade/completion/section only.
 // Keep `detail` in field schema/wire as empty (or existing) value; hide free-text UI.
-const _courseHiddenInputKeys = {..._courseIdentityKeys, 'detail'};
+// `area` (세부 영역) has its own select of the school's credit table columns.
+const _courseHiddenInputKeys = {..._courseIdentityKeys, 'detail', 'area'};
 
 Future<void> showPersonalRecordForm({
   required BuildContext context,
@@ -154,6 +156,21 @@ Future<void> showPersonalRecordForm({
       courseIssues.add('개인 과목 후보를 불러오지 못했습니다. 다시 읽기를 눌러 주세요.');
     }
   }
+
+  // 학점표 칸 finer than the transcript categories; a course without one can
+  // still be saved and placed later from the 학점표.
+  var creditAreas = const <AcademicStudentCreditArea>[];
+  if (isCourse && studentApi != null && repository.isServerBacked) {
+    try {
+      creditAreas = (await StudentAcademicApi.fromStudent(
+        studentApi,
+      ).progress()).allAreas;
+    } catch (_) {}
+  }
+  List<AcademicStudentCreditArea> areasFor(String category) => [
+    for (final area in creditAreas)
+      if (area.categories.contains(category)) area,
+  ];
 
   if (isCourse) {
     await readCourses();
@@ -379,6 +396,13 @@ Future<void> showPersonalRecordForm({
                               updateDialog(() {
                                 selectedCourseId = value.isEmpty ? null : value;
                                 if (option != null) applyCourse(option);
+                                final area = controllers['area'];
+                                if (area != null &&
+                                    !areasFor(
+                                      controllers['category']?.text ?? '',
+                                    ).any((a) => a.path == area.text)) {
+                                  area.text = '';
+                                }
                               });
                               state.didChange(value);
                             },
@@ -425,6 +449,45 @@ Future<void> showPersonalRecordForm({
                     ),
                   ),
                 ),
+                if (controllers['area'] case final area?)
+                  if (areasFor(controllers['category']?.text ?? '')
+                      case final options
+                      when options.isNotEmpty || area.text.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          IgnorePointer(
+                            ignoring: saving,
+                            child: AnchoredSelectField<String>(
+                              key: const ValueKey('record-select-course-area'),
+                              value: area.text,
+                              label: '세부 영역 (학점표 칸)',
+                              options: [
+                                const SelectOption('', '미지정'),
+                                for (final option in options)
+                                  SelectOption(option.path, option.label),
+                                if (area.text.isNotEmpty &&
+                                    !options.any((o) => o.path == area.text))
+                                  SelectOption(
+                                    area.text,
+                                    '${creditAreaLabel(area.text)} · 지금 학점표에 없는 칸',
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  updateDialog(() => area.text = value),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
+                            child: Text(
+                              '학점표가 이수구분보다 잘게 나뉠 때 고릅니다. 성적표나 수강편람의 영역을 확인하세요.',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
               ],
               for (final field in fields) ...[
                 if (hidden(field) || shownBesideStart.contains(field.key))

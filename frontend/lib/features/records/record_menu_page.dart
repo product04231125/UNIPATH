@@ -23,6 +23,7 @@ import 'personal_record_form.dart';
 import 'personal_repository_scope.dart';
 import '../auth/auth_api.dart';
 import '../auth/guest_preview_scope.dart';
+import '../api/student_academic_api.dart' show creditAreaLabel;
 import '../api/student_api.dart';
 import 'course/course_status.dart';
 import '../../shared/widgets/anchored_select_field.dart';
@@ -312,6 +313,8 @@ class _RecordMenuPageState extends State<RecordMenuPage> {
         ToneChip(label: status, tone: tone),
         if (record.value('category').isNotEmpty)
           ToneChip(label: record.value('category')),
+        if (record.value('area').isNotEmpty)
+          ToneChip(label: creditAreaLabel(record.value('area'))),
       ]);
       final result = [
         if (record.value('credits').isNotEmpty)

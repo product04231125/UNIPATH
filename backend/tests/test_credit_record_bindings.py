@@ -152,3 +152,105 @@ def test_binding_scope_conflicts_unknown_headers_and_copy(academic_student):
         headers=e["admin"],
     )
     assert target.status_code == 200 and target.json()["bindings"] == {a: ["전공필수"]}
+
+
+def test_courses_count_in_finer_columns_only_where_the_student_placed_them(academic_student):
+    """교양필수·교양선택 alone cannot say 외국어 or 일반: the student places each course."""
+    e = academic_student
+    group, general, language, subtotal, major, row = [str(uuid4()) for _ in range(6)]
+    doc = requirement(
+        e,
+        {
+            "kind": "credit_table",
+            "headers": [
+                {"id": group, "label": "교양 과목", "position": 0, "role": "group"},
+                {"id": general, "parent_id": group, "label": "일반", "position": 0},
+                {"id": language, "parent_id": group, "label": "외국어", "position": 1},
+                {
+                    "id": subtotal,
+                    "parent_id": group,
+                    "label": "소계",
+                    "position": 2,
+                    "role": "subtotal",
+                    "aggregate_members": [general, language],
+                },
+                {"id": major, "label": "전공", "position": 1},
+            ],
+            "rows": [{"id": row, "label": "주전공"}],
+            "cells": [
+                {"row_id": row, "header_id": key, "state": "number", "value": value}
+                for key, value in [(general, "1"), (language, "4"), (subtotal, "5"), (major, "3")]
+            ],
+        },
+    )
+    activation(e)
+    url = ROOT + "/requirement-revisions/" + doc["id"] + "/record-bindings"
+    body = command(
+        expected_version=0, bindings={subtotal: ["교양필수", "교양선택"], major: ["전공필수"]}
+    )
+    assert e["c"].put(url, headers=e["admin"], json=body).status_code == 200
+    english = create(e, title="영어", category="교양필수", credits="2", area="교양 과목 › 외국어")
+    create(e, title="독서", category="교양필수", credits="1", area=" 교양 과목 ›  일반 ")
+    literature = create(e, title="문학", category="교양선택", credits="3")
+    toeic = create(e, title="토익", category="교양선택", credits="2", completion="in_progress")
+    stale = create(e, title="예전 칸", category="교양선택", credits="1", area="교양 과목 › 기타")
+    create(e, title="자료구조", category="전공필수", credits="3", area="교양 과목 › 외국어")
+
+    def table():
+        r = e["c"].get(ME + "academic-credit-progress", headers=e["student"])
+        assert r.status_code == 200, r.text
+        return r.json()["tables"][0]
+
+    def cells():
+        return {x["header_id"]: x for x in table()["cells"]}
+
+    both = ["교양필수", "교양선택"]
+    assert table()["areas"] == [
+        {"header_id": general, "path": "교양 과목 › 일반", "categories": both},
+        {"header_id": language, "path": "교양 과목 › 외국어", "categories": both},
+    ]
+    results = cells()
+    # Unplaced courses keep both finer columns under review; confirmed credits still show.
+    assert Decimal(results[general]["earned"]) == Decimal("1")
+    assert Decimal(results[language]["earned"]) == Decimal("2")
+    assert results[general]["status"] == results[language]["status"] == "needs_review"
+    assert results[general]["issues"] == results[language]["issues"] == []
+    assert results[language]["in_progress"] is None
+    reasons = {x["title"]: (x["state"], x["reason"]) for x in results[language]["evidence"]}
+    assert reasons["문학"] == ("needs_review", "area_required")
+    assert reasons["예전 칸"] == ("needs_review", "area_required")
+    assert reasons["토익"] == ("excluded", "area_required")
+    assert reasons["독서"] == ("excluded", "outside_column")
+    assert reasons["자료구조"] == ("excluded", "outside_column")
+    # The subtotal is bound to the transcript categories and never waits for placement.
+    assert Decimal(results[subtotal]["earned"]) == Decimal("7")
+    assert results[subtotal]["status"] == "satisfied"
+    assert Decimal(results[major]["earned"]) == Decimal("3")
+
+    def place(record, area):
+        r = e["c"].patch(
+            ME + "course-records/" + record["id"],
+            headers=e["student"],
+            json={"expected_version": record["version"], "area": area},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    place(literature, "교양 과목 › 일반")
+    place(toeic, "교양 과목 › 외국어")
+    stale = place(stale, "교양 과목 › 외국어")
+    results = cells()
+    assert Decimal(results[general]["earned"]) == Decimal("4")
+    assert results[general]["status"] == "satisfied"
+    assert Decimal(results[language]["earned"]) == Decimal("3")
+    assert Decimal(results[language]["in_progress"]) == Decimal("2")
+    assert Decimal(results[language]["remaining"]) == Decimal("1")
+    assert results[language]["status"] == "not_satisfied"
+    # An edit that does not send `area` (older apps) keeps the placement.
+    kept = e["c"].patch(
+        ME + "course-records/" + english["id"],
+        headers=e["student"],
+        json={"expected_version": english["version"], "grade": "A+"},
+    )
+    assert kept.status_code == 200 and kept.json()["area"] == "교양 과목 › 외국어"
+    assert Decimal(cells()[language]["earned"]) == Decimal("3")
